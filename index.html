@@ -1,0 +1,2023 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PastVu — что снято в сторону точки</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root{
+    --bg:#f6f5f2; --panel:#fff; --ink:#1b1b1b; --dim:#6f6f6f; --faint:#9a9a9a;
+    --line:#e2e0da; --accent:#b4442f; --accent-soft:#f6e5e1;
+    --map-bg:#e8e6e0; --ctl-bg:#fff; --ctl-ink:#1b1b1b; --img-bg:#ddd;
+  }
+  html[data-theme="dark"]{
+    --bg:#121417; --panel:#191c20; --ink:#e7e5e0; --dim:#9ea4ab; --faint:#7c828a;
+    --line:#2b3036; --accent:#e2705a; --accent-soft:#2c211e;
+    --map-bg:#0d0f11; --ctl-bg:#22262b; --ctl-ink:#e7e5e0; --img-bg:#2a2f34;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    color:var(--ink);background:var(--bg);display:block;overflow:hidden;
+  }
+  /* ---------- левая панель ---------- */
+  #side{
+    --sw:360px;
+    position:fixed;left:12px;top:12px;width:var(--sw);z-index:900;
+    max-height:calc(100% - 24px);
+    background:color-mix(in srgb, var(--panel) 92%, transparent);
+    backdrop-filter:blur(14px) saturate(1.15);
+    -webkit-backdrop-filter:blur(14px) saturate(1.15);
+    border:1px solid var(--line);border-radius:12px;
+    box-shadow:0 6px 26px rgba(0,0,0,.22), 0 1px 3px rgba(0,0,0,.12);
+    display:flex;flex-direction:column;overflow:hidden;
+    transition:width .16s ease, opacity .16s;
+  }
+  #side.dragging{transition:none}
+  #sgrip{
+    position:absolute;right:-3px;top:0;bottom:0;width:9px;z-index:6;
+    cursor:col-resize;touch-action:none;
+  }
+  #sgrip::before{
+    content:'';position:absolute;right:3px;top:50%;transform:translateY(-50%);
+    width:3px;height:42px;border-radius:2px;background:var(--line);transition:background .12s;
+  }
+  #sgrip:hover::before,#sgrip.on::before{background:var(--accent)}
+  #side.min{--sw:52px}
+  #side.min .ctrl,#side.min #status,#side.min footer,#side.min .searchwrap,
+  #side.min .sub,#side.min h1{display:none}
+  #side.min header{padding:10px 0;border-bottom:0}
+  #side.min .hrow{justify-content:center;margin:0}
+  #side.min #theme{display:none}
+  header{padding:14px 16px 12px;border-bottom:1px solid var(--line);flex:0 0 auto}
+  /* каркас висящей панели: верх и низ фиксированы, прокручивается только середина */
+  #side{display:flex;flex-direction:column}
+  #side > header,#side > footer{flex:0 0 auto}
+  #side > .ctrl{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;min-height:0}
+  #side > #status{flex:0 0 auto}
+  #sideBody{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;min-height:0}
+  .hrow{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  h1{font-size:15px;margin:0;letter-spacing:-.01em;flex:1}
+  #theme{
+    flex:0 0 30px;width:30px;height:30px;border-radius:7px;border:1px solid var(--line);
+    background:transparent;color:var(--dim);cursor:pointer;display:grid;place-items:center;
+    padding:0;transition:background .12s,color .12s;
+  }
+  #theme:hover{background:var(--accent-soft);color:var(--accent)}
+  #theme svg{display:block}
+  .searchwrap{position:relative;margin-bottom:10px}
+  .searchwrap .mag{
+    position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--faint);
+    pointer-events:none;display:grid;place-items:center;
+  }
+  #q{
+    width:100%;font:inherit;font-size:13px;padding:7px 30px 7px 30px;
+    border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);
+  }
+  #q::placeholder{color:var(--faint)}
+  #q:focus{outline:none;border-color:var(--accent);background:var(--panel)}
+  #qclear{
+    position:absolute;right:6px;top:50%;transform:translateY(-50%);
+    border:0;background:none;color:var(--faint);font-size:15px;line-height:1;
+    cursor:pointer;padding:2px 5px;display:none;
+  }
+  #qclear:hover{color:var(--accent)}
+  .sug{
+    position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:900;
+    background:var(--panel);border:1px solid var(--line);border-radius:8px;
+    box-shadow:0 8px 24px rgba(0,0,0,.18);max-height:290px;overflow-y:auto;
+    list-style:none;margin:0;padding:4px;
+  }
+  .sug[hidden]{display:none}
+  .sug li{
+    padding:7px 9px;border-radius:6px;cursor:pointer;font-size:12.5px;line-height:1.3;
+    display:flex;gap:8px;align-items:baseline;
+  }
+  .sug li .nm{font-weight:600}
+  .sug li .st{color:var(--dim);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sug li.on,.sug li:hover{background:var(--accent-soft)}
+  .sug .none{padding:9px;color:var(--dim);cursor:default;font-size:12px}
+  .sub{font-size:12px;color:var(--dim);line-height:1.35}
+  .sub kbd{
+    font:inherit;font-size:11px;background:var(--bg);border:1px solid var(--line);
+    border-radius:3px;padding:0 4px;
+  }
+  .ctrl{padding:12px 16px 14px;border-bottom:1px solid var(--line);display:grid;gap:9px}
+  .row .cb{accent-color:var(--accent);margin:0 auto 0 0;cursor:pointer;width:15px;height:15px}
+  .row b.secv{flex:0 0 84px;font-size:11px;font-weight:600;color:var(--dim)}
+  .row b.secv.on{color:var(--accent)}
+
+  /* ручки кольца и сектора */
+  .gh{
+    width:13px;height:13px;margin:-6.5px 0 0 -6.5px;border-radius:50%;
+    background:#fff;border:2px solid #b4442f;box-shadow:0 1px 4px rgba(0,0,0,.45);
+    cursor:grab;transition:transform .1s,box-shadow .1s;
+  }
+  .gh:hover{transform:scale(1.3);box-shadow:0 2px 8px rgba(0,0,0,.55)}
+  .gh-a1,.gh-a2{
+    width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:3px;
+    background:#b4442f;border:2px solid #fff;
+  }
+  .gh-a1:hover,.gh-a2:hover{transform:scale(1.35)}
+  body.ghdrag .gh,body.ghdrag #map,body.ghdrag #map *{cursor:grabbing !important}
+
+  /* подсказка под ручкой-манипулятором */
+  .ghtip{
+    position:absolute;z-index:1000;pointer-events:none;transform:translate(-50%,0);
+    padding:3px 7px;border-radius:5px;background:rgba(20,22,25,.93);color:#fff;
+    font-size:11px;line-height:1.3;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.45);
+    opacity:0;transition:opacity .12s;
+  }
+  .ghtip.on{opacity:1}
+  .ghtip b{color:#f2a795;font-weight:600}
+
+  /* попап с фотографией у стрелки */
+  .pinpop{
+    position:absolute;z-index:1100;pointer-events:none;width:172px;border-radius:7px;
+    overflow:hidden;background:var(--ctl-bg);border:1px solid var(--line);
+    box-shadow:0 6px 22px rgba(0,0,0,.5);opacity:0;transform:translateY(4px);
+    transition:opacity .12s,transform .12s;
+  }
+  .pinpop.on{opacity:1;transform:translateY(0)}
+  .pinpop img{display:block;width:100%;height:116px;object-fit:cover;background:var(--img-bg)}
+  .pinpop .pp-t{
+    padding:6px 8px 2px;font-size:11.5px;line-height:1.25;color:var(--ink);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  .pinpop .pp-k{padding:0 8px 7px;font-size:10px;color:var(--faint)}
+  .row{display:flex;align-items:center;gap:10px;font-size:12.5px}
+  .row > label{color:var(--dim);flex:0 0 66px}
+  .row b{font-variant-numeric:tabular-nums;font-weight:600;flex:0 0 74px;text-align:right;font-size:12px}
+  .row select{
+    flex:1;font:inherit;font-size:12.5px;padding:3px 6px;border:1px solid var(--line);
+    border-radius:5px;background:var(--ctl-bg);color:var(--ink);
+  }
+  input[type=range].s{
+    -webkit-appearance:none;appearance:none;flex:1;height:22px;margin:0;background:transparent;
+  }
+  input[type=range].s::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--line)}
+  input[type=range].s::-moz-range-track{height:4px;border-radius:2px;background:var(--line)}
+  input[type=range].s::-webkit-slider-thumb{
+    -webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--accent);
+    border:2px solid var(--ctl-bg);box-shadow:0 1px 3px rgba(0,0,0,.4);margin-top:-5px;cursor:grab;
+  }
+  input[type=range].s::-moz-range-thumb{
+    width:14px;height:14px;border-radius:50%;background:var(--accent);border:2px solid var(--ctl-bg);
+    box-shadow:0 1px 3px rgba(0,0,0,.4);cursor:grab;
+  }
+  input[type=range].s:active::-webkit-slider-thumb{cursor:grabbing}
+  input[type=range].s:focus-visible{outline:none}
+  input[type=range].s:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px rgba(180,68,47,.28)}
+  .dual{position:relative;flex:1;height:22px}
+  .dual .rail{position:absolute;left:0;right:0;top:9px;height:4px;border-radius:2px;background:var(--line);pointer-events:none}
+  .dual .fill{position:absolute;top:9px;height:4px;border-radius:2px;background:var(--accent);opacity:.45;pointer-events:none}
+  .dual input[type=range]{
+    position:absolute;left:0;top:0;width:100%;height:22px;margin:0;
+    -webkit-appearance:none;appearance:none;background:transparent;pointer-events:none;
+  }
+  .dual input[type=range]::-webkit-slider-runnable-track{height:4px;background:transparent}
+  .dual input[type=range]::-moz-range-track{height:4px;background:transparent}
+  .dual input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;pointer-events:auto;width:14px;height:14px;border-radius:50%;
+    background:var(--accent);border:2px solid var(--ctl-bg);box-shadow:0 1px 3px rgba(0,0,0,.4);
+    margin-top:0;cursor:grab;
+  }
+  .dual input[type=range]::-moz-range-thumb{
+    pointer-events:auto;width:14px;height:14px;border-radius:50%;background:var(--accent);
+    border:2px solid var(--ctl-bg);box-shadow:0 1px 3px rgba(0,0,0,.4);cursor:grab;
+  }
+  .chk{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--dim);cursor:pointer;margin-top:2px}
+  .chk input{accent-color:var(--accent);margin:0}
+  .hint{font-size:11px;color:var(--faint);line-height:1.3;margin:-2px 0 0 0}
+  .legend{display:flex;align-items:center;gap:7px;font-size:10.5px;color:var(--faint);line-height:1}
+  .legend .ramp{
+    flex:1;height:7px;border-radius:4px;
+    background:linear-gradient(90deg,
+      hsl(210,62%,45%), hsl(180,62%,45%), hsl(120,62%,45%),
+      hsl(60,62%,45%), hsl(25,62%,45%), hsl(0,62%,45%));
+  }
+  #status{padding:8px 16px;font-size:12px;color:var(--dim);border-bottom:1px solid var(--line);min-height:33px}
+  #status .err{color:var(--accent)}
+  /* ---------- сетка снимков в правой панели ---------- */
+  /* умная плитка: сохраняем пропорции, добиваем ряды */
+  #grid{
+    display:flex;flex-wrap:wrap;align-content:flex-start;
+    gap:var(--grid-gap,8px);padding:var(--grid-pad,12px);
+    line-height:0;
+    /* размеры плитки ставит JS: гибкая строка в духе флексбокса, но с ручным расчётом */
+  }
+  /* сетка всегда целиком в панели: прокрутки нет, плитка сжимается */
+  #ibody{overflow:hidden !important;display:flex;flex-direction:column;min-height:0}
+  #grid{flex:1 1 auto;min-height:0;overflow:hidden}
+  #grid[hidden]{display:none}
+  .card{
+    position:relative;display:block;border-radius:7px;overflow:hidden;cursor:pointer;
+    background:var(--img-bg);transition:box-shadow .12s,outline-color .12s;
+    outline:2px solid transparent;outline-offset:-2px;
+    flex:0 0 auto;line-height:0;
+    width:calc(var(--w, 160px) * 1px);height:calc(var(--h, 120px) * 1px);
+  }
+  /* подписи и год переключаются кнопкой — «только фотографии» */
+  #grid.bare .card{border-radius:0}
+  #grid.bare .card .cap,#grid.bare .card .yr{display:none}
+  .card img{
+    width:100%;height:100%;object-fit:cover;display:block;
+    transition:transform .25s;
+  }
+  .card:hover img{transform:scale(1.045)}
+  /* снимок целиком, без обрезки краёв */
+  #grid.fit .card img{object-fit:contain;background:#141414}
+  html[data-theme="light"] #grid.fit .card img{background:#ececea}
+  .card:hover{box-shadow:0 4px 14px rgba(0,0,0,.28)}
+  .card.on{outline-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+  /* режим «только фото» */
+  #grid.clean .card .cap,#grid.clean .card .yr{opacity:0;transition:opacity .15s}
+  #grid.clean .card:hover .cap,#grid.clean .card:hover .yr{opacity:1}
+  /* подписи поверх фотографии */
+  .card .cap{
+    position:absolute;left:0;right:0;bottom:0;padding:16px 7px 6px;
+    background:linear-gradient(to top,rgba(0,0,0,.82) 0%,rgba(0,0,0,.55) 45%,rgba(0,0,0,0) 100%);
+    color:#fff;pointer-events:none;
+  }
+  .card .cap .t{
+    font-size:calc(11px * var(--scale));line-height:1.25;font-weight:600;
+    overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+    text-shadow:0 1px 2px rgba(0,0,0,.6);
+  }
+  .card .cap .k{
+    font-size:calc(10px * var(--scale));line-height:1.2;margin-top:2px;opacity:.86;
+    font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    text-shadow:0 1px 2px rgba(0,0,0,.6);
+  }
+  .card .cap .k b{font-weight:700;opacity:1}
+  /* метка года в углу */
+  .card .yr{
+    position:absolute;top:5px;left:5px;padding:1px 5px;border-radius:4px;
+    font-size:calc(10px * var(--scale));font-weight:700;line-height:1.45;color:#fff;
+    background:rgba(0,0,0,.6);backdrop-filter:blur(3px);
+    font-variant-numeric:tabular-nums;pointer-events:none;
+  }
+  .empty{padding:22px 16px;font-size:12.5px;color:var(--dim)}
+  footer{padding:8px 16px;font-size:10.5px;color:var(--faint);border-top:1px solid var(--line)}
+  footer a{color:var(--faint)}
+  /* ---------- карта ---------- */
+  #map{
+    position:fixed;inset:0;height:100%;width:100%;
+    background:var(--map-bg);z-index:0;
+  }
+  .leaflet-container{background:var(--map-bg);font:inherit}
+  .pin{width:16px;height:16px}
+  .leaflet-bar a,.leaflet-bar a:hover{
+    background:var(--ctl-bg);color:var(--ctl-ink);border-bottom-color:var(--line);
+  }
+  .leaflet-bar a:hover{background:var(--accent-soft)}
+  .leaflet-control-layers{
+    background:var(--ctl-bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;
+  }
+  .leaflet-control-layers-separator{border-top-color:var(--line)}
+  .leaflet-control-attribution{background:rgba(255,255,255,.75);color:#6f6f6f}
+  html[data-theme="dark"] .leaflet-control-attribution{background:rgba(18,20,23,.8);color:#8b9198}
+  html[data-theme="dark"] .leaflet-control-attribution a{color:#9aa0a6}
+  /* ---------- правая панель ---------- */
+  #info{
+    --pw:412px; --scale:1; --cell:150px; --gap:8px; --pad:12px;
+    position:fixed;right:0;top:0;bottom:0;z-index:950;
+    width:var(--pw);min-width:0;background:var(--panel);
+    border-left:1px solid var(--line);display:flex;flex-direction:column;
+  }
+  /* ручка для растягивания */
+  #igrip{
+    position:absolute;left:-4px;top:0;bottom:0;width:9px;z-index:5;
+    cursor:col-resize;display:flex;align-items:center;justify-content:center;
+    touch-action:none;
+  }
+  #igrip::before{
+    content:'';width:3px;height:44px;border-radius:2px;background:var(--line);
+    transition:background .12s;
+  }
+  #igrip:hover::before,#igrip.on::before{background:var(--accent)}
+  body.resizing,body.resizing *{cursor:col-resize !important;user-select:none !important}
+  #info[hidden]{display:none}
+  #view{
+    --vw:520px; --scale:1;
+    position:fixed;right:0;top:0;bottom:0;z-index:960;
+    width:var(--vw);min-width:0;background:var(--panel);
+    border-left:1px solid var(--line);display:flex;flex-direction:column;
+  }
+  /* блок просмотра встаёт слева от панели сетки */
+  #view{--pw-info:412px;}
+  body #view:not([hidden]){right:var(--pw-info,412px)}
+  #view[hidden]{display:none}
+  #vgrip{
+    position:absolute;left:-4px;top:0;bottom:0;width:9px;z-index:5;
+    cursor:col-resize;display:flex;align-items:center;justify-content:center;touch-action:none;
+  }
+  #vgrip::before{content:'';width:3px;height:44px;border-radius:2px;background:var(--line);transition:background .12s}
+  #vgrip:hover::before,#vgrip.on::before{background:var(--accent)}
+  #iclean{
+    flex:0 0 26px;width:26px;height:26px;border:1px solid var(--line);border-radius:6px;
+    background:transparent;color:var(--dim);font-size:13px;line-height:1;cursor:pointer;
+    display:grid;place-items:center;padding:0;transition:border-color .12s,color .12s;
+  }
+  #iclean:hover{border-color:var(--accent);color:var(--accent)}
+  #iclean.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+  #ifit{
+    flex:0 0 26px;width:26px;height:26px;border:1px solid var(--line);border-radius:6px;
+    background:transparent;color:var(--dim);font-size:13px;line-height:1;cursor:pointer;
+    display:grid;place-items:center;padding:0;transition:border-color .12s,color .12s;
+  }
+  #ifit:hover{border-color:var(--accent);color:var(--accent)}
+  #ifit.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+  #itoggle{
+    flex:0 0 26px;width:26px;height:26px;border:1px solid var(--line);border-radius:6px;
+    background:transparent;color:var(--dim);font-size:14px;line-height:1;cursor:pointer;
+    display:grid;place-items:center;padding:0;transition:border-color .12s,color .12s;
+  }
+  #itoggle:hover{border-color:var(--accent);color:var(--accent)}
+  #info.collapsed{--pw:44px !important}
+  #info.collapsed .ihead .it,#info.collapsed #iclose{display:none}
+  #info.collapsed .ibody{overflow:hidden}
+  #info.collapsed #grid{grid-template-columns:1fr}
+  #info.collapsed #itoggle{transform:rotate(180deg)}
+  #iclose.spin{transform:rotate(90deg)}
+  #iclose{transition:transform .15s,border-color .12s,color .12s}
+  .ihead{
+    display:flex;align-items:flex-start;gap:8px;padding:12px 14px 10px;
+    border-bottom:1px solid var(--line);
+  }
+  .ihead .it{font-size:calc(13.5px * var(--scale));line-height:1.32;font-weight:600;flex:1;min-width:0}
+  #iclose{
+    flex:0 0 26px;width:26px;height:26px;border:1px solid var(--line);border-radius:6px;
+    background:transparent;color:var(--dim);font-size:15px;line-height:1;cursor:pointer;
+    display:grid;place-items:center;padding:0;
+  }
+  #iclose:hover{border-color:var(--accent);color:var(--accent)}
+  .ibody{flex:1;overflow-y:auto;overscroll-behavior:contain}
+  .iphoto{
+    width:100%;display:block;background:var(--img-bg);
+    max-height:max(180px, min(52vh, calc(100vh - 260px)));
+    object-fit:contain;
+  }
+  .imeta{
+    padding:10px 14px 12px;font-size:calc(12px * var(--scale));color:var(--dim);line-height:1.55;
+    font-variant-numeric:tabular-nums;
+  }
+  .imeta b{color:var(--ink);font-weight:600;font-size:calc(12.5px * var(--scale))}
+  .imeta .sep{opacity:.5;margin:0 3px}
+  .imeta a{color:var(--accent);text-decoration:none}
+  .imeta a:hover{text-decoration:underline}
+  /* блок «как это место выглядит сейчас» */
+  .pv{padding:0 14px 16px}
+  .pv .cap{
+    font-size:calc(10.5px * var(--scale));letter-spacing:.04em;text-transform:uppercase;
+    color:var(--faint);margin-bottom:6px;
+  }
+  .pv .tabs{display:flex;gap:6px;margin-bottom:8px}
+  .pv .tabs button{
+    flex:1;font:inherit;font-size:calc(11.5px * var(--scale));padding:6px 0;border:1px solid var(--line);
+    background:transparent;color:var(--dim);border-radius:6px;cursor:pointer;line-height:1.2;
+  }
+  .pv .tabs button:hover{border-color:var(--accent);color:var(--accent)}
+  .pv .tabs button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .pv .vp{
+    height:calc(var(--pw) * 0.72);
+    max-height:min(560px, max(180px, 46vh));min-height:150px;
+    border-radius:7px;overflow:hidden;background:#e9e7e1;position:relative;
+  }
+  .pv .vp iframe{width:100%;height:100%;border:0;display:block}
+  .pv .vp .note{
+    position:absolute;inset:0;display:grid;place-content:center;text-align:center;
+    padding:12px;font-size:11.5px;color:#6d6d6d;background:#eeece7;
+  }
+  html[data-theme="dark"] .pv .vp{background:#23282d}
+  html[data-theme="dark"] .pv .vp .note{background:#23282d;color:#9ea4ab}
+  .pv .foot{
+    display:flex;justify-content:space-between;align-items:baseline;gap:10px;
+    margin-top:6px;font-size:calc(11px * var(--scale));color:var(--dim);
+  }
+  .pv .foot a{color:var(--accent);text-decoration:none;white-space:nowrap}
+  .pv .foot a:hover{text-decoration:underline}
+  /* ---------- адаптив ---------- */
+  /* Панели превращаются в шторки поверх карты, когда колонкам тесно */
+  @media (max-width:1660px){
+    #info{
+      position:fixed;top:0;right:0;bottom:0;
+      width:min(calc(100% - 220px), var(--pw));z-index:1200;
+      box-shadow:-10px 0 30px rgba(0,0,0,.28);
+    }
+    #view{
+      position:fixed;top:0;bottom:0;z-index:1210;
+      right:min(calc(100% - 220px), var(--pw));
+      width:min(calc(100% - 300px), var(--vw));
+      box-shadow:-10px 0 30px rgba(0,0,0,.34);
+    }
+  }
+  @media (max-width:1180px){
+    #side{width:300px;flex:0 0 300px}
+    .row > label{flex:0 0 58px}
+  }
+  @media (max-width:980px){
+    #side{width:260px;flex:0 0 260px}
+  }
+  @media (max-width:760px){
+    #side{display:none}
+  }
+  /* низкие окна: сжимаем вертикальные блоки, чтобы всё помещалось и прокручивалось */
+  @media (max-height:700px){
+    #side{max-height:calc(100% - 20px);top:10px;left:10px}
+    .ihead{padding:9px 14px 8px}
+    .iphoto{max-height:max(140px, calc(100vh - 330px))}
+    .pv .vp{max-height:max(150px, 38vh);min-height:130px}
+    .imeta{padding:8px 14px 9px;line-height:1.45}
+  }
+  @media (max-width:860px){
+    body{flex-direction:column}
+    #map{flex:1 1 auto;order:1;min-height:0}
+    #side{
+      width:100%;flex:0 0 54%;border-right:0;border-top:1px solid var(--line);order:2;
+    }
+    header{padding:11px 14px 10px}
+    .ctrl{padding:10px 14px 12px}
+    .pv .vp{height:calc(var(--pw) * 0.66);min-height:180px}
+  }
+</style>
+</head>
+<body>
+
+<div id="side">
+  <header>
+    <div class="hrow">
+      <h1>Что снято в сторону точки</h1>
+      <button id="theme" type="button" title="Сменить тему" aria-label="Сменить тему"></button>
+    </div>
+
+    <div class="searchwrap">
+      <span class="mag">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+          <circle cx="6.8" cy="6.8" r="4.6"/><path d="M10.4 10.4 L14 14" stroke-linecap="round"/>
+        </svg>
+      </span>
+      <input id="q" type="text" placeholder="Город, улица, адрес…" autocomplete="off" spellcheck="false">
+      <button id="qclear" type="button" aria-label="Очистить">×</button>
+      <ul class="sug" id="sug" hidden></ul>
+    </div>
+
+    <div class="sub">Цель ставится кликом <kbd>колесиком</kbd> — обычный клик оставлен стрелкам, чтобы случайно не сдвинуть круг.</div>
+  </header>
+
+  <div class="ctrl">
+    <div class="row">
+      <label>Радиус</label>
+      <input class="s" id="rad" type="range" min="150" max="3000" step="50" value="700">
+      <b id="radv">700 м</b>
+    </div>
+
+    <div class="row">
+      <label>Не ближе</label>
+      <input class="s" id="near" type="range" min="0" max="3000" step="50" value="150">
+      <b id="nearv">150 м</b>
+    </div>
+
+    <div class="row">
+      <label for="secon" title="Ограничить поиск одним направлением от точки">Сектор</label>
+      <input id="secon" class="cb" type="checkbox" title="Выделить сектор на кольце">
+      <b id="secv" class="secv">весь круг</b>
+    </div>
+
+    <div class="row">
+      <label title="Насколько точно снимок должен смотреть в точку">Допуск</label>
+      <select id="tol" title="Насколько точно снимок должен смотреть в точку">
+        <option value="15">±15° — строго</option>
+        <option value="22.5" selected>±22.5° — штатный румб</option>
+        <option value="35">±35° — широко</option>
+        <option value="45">±45° — очень широко</option>
+      </select>
+      <b></b>
+    </div>
+
+    <div class="row">
+      <label>Годы</label>
+      <div class="dual" id="dualY">
+        <div class="rail"></div>
+        <div class="fill" id="yFill"></div>
+        <input type="range" id="y1" min="1826" max="2000" step="1" value="1826" aria-label="Год от">
+        <input type="range" id="y2" min="1826" max="2000" step="1" value="2000" aria-label="Год до">
+      </div>
+      <b id="yv">все годы</b>
+    </div>
+
+    <div class="legend" title="Цвет метки соответствует году съёмки">
+      <span>1826</span><div class="ramp"></div><span>2000</span>
+    </div>
+
+    <div class="row">
+      <label>Сейчас</label>
+      <select id="pvdef">
+        <option value="sat">спутник (Esri)</option>
+        <option value="g">панорама Google</option>
+        <option value="y">панорама Яндекс</option>
+      </select>
+      <b></b>
+    </div>
+
+    <div class="hint">Слайдеры крутятся колесиком, двойной клик по шкале лет сбрасывает диапазон. Края кольца и границы сектора тянутся мышью — ручка выскакивает под курсором.</div>
+
+    <label class="chk"><input id="lines" type="checkbox" checked> показывать линию и конус взгляда</label>
+  </div>
+
+
+  <div id="status">Точка не выбрана</div>
+  <footer>Данные и снимки — <a href="https://pastvu.com" target="_blank" rel="noopener">PastVu</a>. Направление в базе задано восемью румбами, поэтому поиск приблизительный. Поиск мест — Nominatim/OSM.</footer>
+</div>
+
+<div id="map"></div>
+
+<aside id="info">
+  <div id="igrip" title="Потяните, чтобы изменить ширину. Двойной клик — сброс"></div>
+  <div class="ihead">
+    <div class="it" id="ititle">Снимки</div>
+    <button id="iclean" type="button" title="Скрыть подписи и годы — только фотографии" aria-label="Только фотографии">◫</button>
+    <button id="ifit" type="button" title="Показывать снимки целиком" aria-label="Показывать снимки целиком">⊡</button>
+    <button id="itoggle" type="button" title="Свернуть панель" aria-label="Свернуть панель">⟩</button>
+    <button id="iclose" type="button" title="Сбросить выбор (Esc)" aria-label="Сбросить выбор">×</button>
+  </div>
+  <div class="ibody" id="ibody">
+    <div id="grid"><div class="empty" id="gempty">Челябинск. Кликните колесиком по карте, чтобы задать цель.</div></div>
+  </div>
+</aside>
+
+<aside id="view" hidden>
+  <div id="vgrip" title="Потяните, чтобы изменить ширину. Двойной клик — сброс"></div>
+  <div class="ihead">
+    <div class="it" id="vtitle">—</div>
+    <button id="vclose" type="button" title="Закрыть (Esc)" aria-label="Закрыть">×</button>
+  </div>
+  <div class="ibody" id="vbody"></div>
+</aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  var DIR = {n:0, ne:45, e:90, se:135, s:180, sw:225, w:270, nw:315};
+  var DIR_RU = {n:'С', ne:'СВ', e:'В', se:'ЮВ', s:'Ю', sw:'ЮЗ', w:'З', nw:'СЗ'};
+  var API = 'https://api.pastvu.com/api2';
+  var IMG = 'https://img.pastvu.com/';
+  var GEO = 'https://nominatim.openstreetmap.org/search';
+  var Y_MIN = 1826, Y_MAX = 2000;
+  var PIN_CAP = 500, LIST_CAP = 400;
+  var START = {lat:55.1644, lon:61.4368, zoom:13};   // Челябинск, центр
+
+  var $ = function(id){ return document.getElementById(id); };
+
+  /* ---------- геометрия ---------- */
+  function dist(a, b){
+    var R = 6371000, p1 = a[0]*Math.PI/180, p2 = b[0]*Math.PI/180;
+    var dp = p2-p1, dl = (b[1]-a[1])*Math.PI/180;
+    var h = Math.sin(dp/2)*Math.sin(dp/2) + Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)*Math.sin(dl/2);
+    return 2*R*Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  function bearing(a, b){
+    var dlon = (b[1]-a[1])*Math.PI/180;
+    var la1 = a[0]*Math.PI/180, la2 = b[0]*Math.PI/180;
+    var x = Math.sin(dlon)*Math.cos(la2);
+    var y = Math.cos(la1)*Math.sin(la2) - Math.sin(la1)*Math.cos(la2)*Math.cos(dlon);
+    return (Math.atan2(x,y)*180/Math.PI + 360) % 360;
+  }
+  function destPoint(from, brg, meters){
+    var R = 6371000, d = meters/R, b = brg*Math.PI/180;
+    var la1 = from[0]*Math.PI/180, lo1 = from[1]*Math.PI/180;
+    var la2 = Math.asin(Math.sin(la1)*Math.cos(d) + Math.cos(la1)*Math.sin(d)*Math.cos(b));
+    var lo2 = lo1 + Math.atan2(Math.sin(b)*Math.sin(d)*Math.cos(la1),
+                               Math.cos(d) - Math.sin(la1)*Math.sin(la2));
+    return [la2*180/Math.PI, ((lo2*180/Math.PI + 540) % 360) - 180];
+  }
+  function angleDiff(a, b){
+    var d = Math.abs(((a - b) % 360 + 360) % 360);
+    return d > 180 ? 360 - d : d;
+  }
+  function bbox(lat, lon, r){
+    var dLat = r/111320;
+    var dLon = r/(111320*Math.cos(lat*Math.PI/180));
+    return {south:lat-dLat, north:lat+dLat, west:lon-dLon, east:lon+dLon};
+  }
+  function polyGeoJSON(b){
+    return {type:'Polygon', coordinates:[[
+      [b.west,b.south],[b.east,b.south],[b.east,b.north],[b.west,b.north],[b.west,b.south]
+    ]]};
+  }
+  function fmtDist(m){ return m < 1000 ? Math.round(m)+' м' : (m/1000).toFixed(2).replace('.',',')+' км'; }
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+  function yearColor(y){
+    if(!y || y < Y_MIN) return '#8a8a8a';
+    var t = (Math.min(y, Y_MAX) - Y_MIN) / (Y_MAX - Y_MIN);
+    return 'hsl(' + (210 - 210*t).toFixed(0) + ',62%,45%)';
+  }
+
+  /* ---------- карта ---------- */
+  var map = L.map('map', {zoomControl:true}).setView([START.lat, START.lon], START.zoom);
+
+  var ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+  var currentBase = 'Схема';
+  var baseLayers = {}, layerControl = null, fallbackTiles = null;
+
+  function buildBases(dark){
+    var b = {};
+    if(dark){
+      b['Схема'] = L.layerGroup([
+        L.tileLayer(ESRI + 'Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+          maxZoom:19, maxNativeZoom:16, attribution:'&copy; Esri, HERE, Garmin'
+        }),
+        L.tileLayer(ESRI + 'Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+          maxZoom:19, maxNativeZoom:16
+        })
+      ]);
+      b['Спутник'] = L.tileLayer(ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom:19, attribution:'&copy; Esri, Maxar, Earthstar Geographics'
+      });
+    } else {
+      b['Схема'] = L.tileLayer(ESRI + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom:19, attribution:'&copy; Esri, HERE, Garmin, OpenStreetMap contributors'
+      });
+      b['Топо'] = L.tileLayer(ESRI + 'World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom:19, attribution:'&copy; Esri, HERE, Garmin, USGS, OpenStreetMap contributors'
+      });
+      b['Спутник'] = L.tileLayer(ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom:19, attribution:'&copy; Esri, Maxar, Earthstar Geographics'
+      });
+    }
+    b['Без подложки'] = L.layerGroup();
+    return b;
+  }
+
+  function attachFallback(layer){
+    if(fallbackTiles){ map.removeLayer(fallbackTiles); fallbackTiles = null; }
+    if(!layer || !layer.on) return;
+    var errs = 0, switched = false;
+    layer.on('tileerror', function(){
+      if(switched) return;
+      if(++errs < 6) return;
+      switched = true;
+      fallbackTiles = L.tileLayer('https://tile.openstreetmap.de/{z}/{x}/{y}.png', {
+        maxZoom:19, attribution:'&copy; OpenStreetMap contributors'
+      }).addTo(map);
+      setStatus('Основная подложка недоступна, включена резервная. Поиск от подложки не зависит.');
+    });
+  }
+
+  var themeBtn = $('theme');
+
+  function applyTheme(dark){
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    themeBtn.innerHTML = dark
+      ? '<svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.2a6.8 6.8 0 1 0 6.8 6.8A5.4 5.4 0 0 1 8 1.2Z"/></svg>'
+      : '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="3.1"/><path d="M8 .8v1.9M8 13.3v1.9M.8 8h1.9M13.3 8h1.9M2.9 2.9l1.4 1.4M11.7 11.7l1.4 1.4M13.1 2.9l-1.4 1.4M4.3 11.7l-1.4 1.4" stroke-linecap="round"/></svg>';
+    themeBtn.title = dark ? 'Светлая тема' : 'Тёмная тема';
+
+    Object.keys(baseLayers).forEach(function(k){
+      if(map.hasLayer(baseLayers[k])) map.removeLayer(baseLayers[k]);
+    });
+    if(layerControl) map.removeControl(layerControl);
+
+    baseLayers = buildBases(dark);
+    if(!baseLayers[currentBase]) currentBase = 'Схема';
+    baseLayers[currentBase].addTo(map);
+    layerControl = L.control.layers(baseLayers, null, {position:'topright', collapsed:true}).addTo(map);
+    attachFallback(baseLayers['Схема']);
+
+    try{ localStorage.setItem('pv-theme', dark ? 'dark' : 'light'); }catch(e){}
+  }
+
+  themeBtn.addEventListener('click', function(){
+    applyTheme(document.documentElement.dataset.theme !== 'dark');
+  });
+  map.on('baselayerchange', function(e){ currentBase = e.name; });
+  map.on('movestart zoomstart', function(){ if(typeof hidePinPop === 'function') hidePinPop(); });
+
+  /* ---------- поиск места ---------- */
+  var qEl = $('q'), sugEl = $('sug'), qClear = $('qclear');
+  var sugItems = [], sugIdx = -1, geoTmr = null, geoAbort = null;
+  var geoCached = new Map();
+
+  var ZOOM_BY_TYPE = {
+    country:4, state:6, region:6, county:9, municipality:10,
+    city:13, town:13, village:14, hamlet:14,
+    city_district:14, district:14, borough:14, suburb:15, quarter:15,
+    neighbourhood:16, road:16, street:16, pedestrian:16, residential:16,
+    house:17, building:17, amenity:17, shop:17
+  };
+
+  function hideSug(){ sugEl.hidden = true; sugEl.innerHTML = ''; sugItems = []; sugIdx = -1; }
+
+  function showSug(list){
+    if(!list.length){
+      sugEl.innerHTML = '<li class="none">Ничего не найдено</li>';
+      sugEl.hidden = false; sugItems = []; sugIdx = -1;
+      return;
+    }
+    sugEl.innerHTML = list.map(function(it, i){
+      var main = it.name || (it.display_name || '').split(',')[0];
+      var sub = (it.display_name || '').split(',').slice(1, 4).join(',').trim();
+      return '<li data-i="' + i + '">' +
+        '<span class="nm">' + escapeHtml(main) + '</span>' +
+        '<span class="st">' + escapeHtml(sub) + '</span></li>';
+    }).join('');
+    sugEl.hidden = false; sugItems = list; sugIdx = -1;
+  }
+
+  function highlight(i){
+    var lis = sugEl.querySelectorAll('li');
+    for(var k=0;k<lis.length;k++) lis[k].classList.toggle('on', k === i);
+    sugIdx = i;
+    if(lis[i]) lis[i].scrollIntoView({block:'nearest'});
+  }
+
+  function goTo(item){
+    if(!item) return;
+    var lat = +item.lat, lon = +item.lon;
+    var z = ZOOM_BY_TYPE[item.addresstype] || ZOOM_BY_TYPE[item.type] || 13;
+    map.flyTo([lat, lon], z, {duration:0.9});
+    hideSug();
+    qEl.value = (item.name || (item.display_name || '').split(',')[0]);
+    qClear.style.display = 'block';
+    setStatus('Перешли к «' + escapeHtml(qEl.value) + '». Кликните <b>колесиком</b>, чтобы задать цель.');
+  }
+
+  function geocode(qs){
+    if(geoCached.has(qs)) { showSug(geoCached.get(qs)); return; }
+    if(geoAbort) geoAbort.abort();
+    geoAbort = ('AbortController' in window) ? new AbortController() : null;
+
+    var url = GEO + '?format=jsonv2&limit=6&accept-language=ru&q=' + encodeURIComponent(qs);
+    fetch(url, geoAbort ? {signal: geoAbort.signal} : undefined)
+      .then(function(r){ return r.json(); })
+      .then(function(rows){
+        var list = (rows || []).map(function(r){
+          return {
+            name: r.name || (r.display_name || '').split(',')[0],
+            display_name: r.display_name,
+            lat: r.lat, lon: r.lon,
+            type: r.type, addresstype: r.addresstype
+          };
+        });
+        geoCached.set(qs, list);
+        showSug(list);
+      })
+      .catch(function(err){
+        if(err && err.name === 'AbortError') return;
+        sugEl.innerHTML = '<li class="none">Поиск недоступен: ' + escapeHtml(err.message || 'ошибка сети') + '</li>';
+        sugEl.hidden = false;
+      });
+  }
+
+  qEl.addEventListener('input', function(){
+    var qs = qEl.value.trim();
+    qClear.style.display = qs ? 'block' : 'none';
+    clearTimeout(geoTmr);
+    if(qs.length < 2){ hideSug(); return; }
+    geoTmr = setTimeout(function(){ geocode(qs); }, 550);   // лимит Nominatim: 1 запрос в секунду
+  });
+
+  qEl.addEventListener('keydown', function(e){
+    if(e.key === 'ArrowDown' && sugItems.length){
+      e.preventDefault(); highlight(Math.min(sugIdx + 1, sugItems.length - 1));
+    } else if(e.key === 'ArrowUp' && sugItems.length){
+      e.preventDefault(); highlight(Math.max(sugIdx - 1, 0));
+    } else if(e.key === 'Enter'){
+      e.preventDefault();
+      if(sugIdx >= 0) goTo(sugItems[sugIdx]);
+      else if(sugItems.length) goTo(sugItems[0]);
+      else if(qEl.value.trim().length >= 2) geocode(qEl.value.trim());
+    } else if(e.key === 'Escape'){ hideSug(); qEl.blur(); }
+  });
+
+  sugEl.addEventListener('click', function(e){
+    var li = e.target.closest('li[data-i]');
+    if(!li) return;
+    goTo(sugItems[+li.dataset.i]);
+  });
+
+  qClear.addEventListener('click', function(){
+    qEl.value = ''; qClear.style.display = 'none'; hideSug(); qEl.focus();
+  });
+
+  document.addEventListener('click', function(e){
+    if(!e.target.closest('.searchwrap')) hideSug();
+  });
+
+  /* ---------- состояние ---------- */
+  var target = null, markerT = null, circle = null, innerC = null;
+  var linesLayer = L.layerGroup().addTo(map);
+  var pinLayer = L.layerGroup().addTo(map);
+  var current = [], cardEls = [], selIdx = null;
+
+  var rad = $('rad'), radv = $('radv');
+  var near = $('near'), nearv = $('nearv');
+  var tol = $('tol');
+  var secon = $('secon');
+  var y1 = $('y1'), y2 = $('y2'), yv = $('yv'), yFill = $('yFill');
+  var linesChk = $('lines'), status = $('status');
+  var grid = $('grid'), gempty = $('gempty');
+
+  function setStatus(html){ status.innerHTML = html; }
+
+  /* ---------- цель ---------- */
+  function place(ll){
+    target = [ll.lat, ll.lng];
+    if(!markerT){
+      markerT = L.marker(ll, {
+        draggable:false, keyboard:false, interactive:false,
+        icon: L.divIcon({className:'', iconSize:[0,0], html:
+          '<div style="width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;' +
+          'background:#fff;border:2.5px solid #1b1b1b;box-shadow:0 1px 5px rgba(0,0,0,.5)"></div>'})
+      }).addTo(map);
+    } else {
+      markerT.setLatLng(ll);
+    }
+    if(typeof hoverKind !== 'undefined'){ hoverKind = null; hoverLL = null; }
+    if(typeof hideTip === 'function') hideTip();
+    drawCircle();
+    search();
+  }
+
+  var mEl = map.getContainer();
+  mEl.addEventListener('mousedown', function(e){
+    if(e.button === 1) e.preventDefault();
+  });
+  mEl.addEventListener('auxclick', function(e){
+    if(e.button !== 1) return;
+    e.preventDefault();
+    var r = mEl.getBoundingClientRect();
+    place(map.containerPointToLatLng(L.point(e.clientX - r.left, e.clientY - r.top)));
+  });
+
+  /* ---------- сектор на кольце ---------- */
+  var sectOn = false, sectA1 = 0, sectA2 = 90;   // азимуты границ, по часовой от севера
+  var sectPoly = null, hs = {}, dragKind = null, sectTmr = null;
+
+  function normAz(a){ a = a % 360; return a < 0 ? a + 360 : a; }
+  function sectSpan(){ return normAz(sectA2 - sectA1); }
+
+  // попадает ли точка в сектор (и в кольцо — это проверяют вызывающие)
+  function inSector(pt){
+    if(!sectOn || !target) return true;
+    return normAz(bearing(target, pt) - sectA1) <= sectSpan() + 1e-9;
+  }
+
+  function fmtAz(a){
+    var r = Math.round(normAz(a));
+    return (r >= 360 ? 0 : r) + '\u00b0';
+  }
+
+  function sectLabel(){
+    if(!secon) return;
+    var b = $('secv');
+    if(b){
+      b.textContent = sectOn ? (fmtAz(sectA1) + '\u2013' + fmtAz(sectA2)) : '\u0432\u0435\u0441\u044c \u043a\u0440\u0443\u0433';
+      b.classList.toggle('on', sectOn);
+    }
+  }
+
+  // контур кольцевого сектора: внешняя дуга, обратно внутренняя (или к центру)
+  function sectPath(a1, a2, rIn, rOut){
+    var span = normAz(a2 - a1);
+    if(span < 0.6) span = 0.6;
+    var steps = Math.max(3, Math.ceil(span / 3)), pts = [], i;
+    for(i = 0; i <= steps; i++) pts.push(destPoint(target, normAz(a1 + span * i / steps), rOut));
+    if(rIn > 0){
+      for(i = steps; i >= 0; i--) pts.push(destPoint(target, normAz(a1 + span * i / steps), rIn));
+    } else {
+      pts.push([target[0], target[1]]);
+    }
+    return pts;
+  }
+
+  function drawSector(){
+    var rOut = +rad.value, rIn = Math.min(+near.value, rOut);
+    if(!target || !sectOn){
+      if(sectPoly){ map.removeLayer(sectPoly); sectPoly = null; }
+      return;
+    }
+    var pts = sectPath(sectA1, sectA2, rIn, rOut);
+    if(!sectPoly){
+      sectPoly = L.polygon(pts, {color:'#b4442f', weight:1.4, opacity:.9, interactive:false,
+        fillColor:'#b4442f', fillOpacity:.14}).addTo(map);
+    } else {
+      sectPoly.setLatLngs(pts);
+      if(!map.hasLayer(sectPoly)) sectPoly.addTo(map);
+    }
+  }
+
+  /* ---------- ручки: тянутся левой кнопкой ---------- */
+  var HS_TIP = {
+    out: '\u0422\u044f\u043d\u0438\u0442\u0435 \u2014 \u0440\u0430\u0434\u0438\u0443\u0441',
+    in:  '\u0422\u044f\u043d\u0438\u0442\u0435 \u2014 \u0432\u043d\u0443\u0442\u0440\u0435\u043d\u043d\u0435\u0435 \u043a\u043e\u043b\u044c\u0446\u043e',
+    a1:  '\u0422\u044f\u043d\u0438\u0442\u0435 \u2014 \u043d\u0430\u0447\u0430\u043b\u043e \u0441\u0435\u043a\u0442\u043e\u0440\u0430',
+    a2:  '\u0422\u044f\u043d\u0438\u0442\u0435 \u2014 \u043a\u043e\u043d\u0435\u0446 \u0441\u0435\u043a\u0442\u043e\u0440\u0430'
+  };
+
+  function handle(kind){
+    if(hs[kind]) return hs[kind];
+    var m = L.marker([0, 0], {
+      draggable:true, keyboard:false, autoPan:false, zIndexOffset:900,
+      icon: L.divIcon({className:'', iconSize:[0,0],
+        html:'<div class="gh gh-' + kind + '" title="' + HS_TIP[kind] + '"></div>'})
+    });
+    m.on('dragstart', function(){
+      dragKind = kind;
+      document.body.classList.add('ghdrag');
+    });
+    m.on('drag', function(e){ onHandleDrag(kind, e.target.getLatLng()); });
+    m.on('dragend', function(){
+      dragKind = null;
+      document.body.classList.remove('ghdrag');
+      hoverKind = null; hoverLL = null;
+      drawCircle();
+      hideTip();
+      if(!target) return;
+      clearTimeout(tmr);
+      search();
+    });
+    hs[kind] = m;
+    return m;
+  }
+
+  function putHandle(kind, ll, show){
+    var h = handle(kind);
+    if(!show){ if(map.hasLayer(h)) map.removeLayer(h); return; }
+    if(!map.hasLayer(h)) h.addTo(map);
+    if(kind !== dragKind) h.setLatLng(ll);
+  }
+
+  function hideHandles(){
+    for(var k in hs){
+      if(hs.hasOwnProperty(k) && map.hasLayer(hs[k])) map.removeLayer(hs[k]);
+    }
+  }
+
+  /* ---------- наведение: манипулятор выскакивает под курсором ---------- */
+  var hoverKind = null, hoverLL = null, tipEl = null, mapPanning = false;
+
+  var HS_NAME = {
+    out: '\u0420\u0430\u0434\u0438\u0443\u0441',
+    'in': '\u041d\u0435 \u0431\u043b\u0438\u0436\u0435',
+    a1: '\u041d\u0430\u0447\u0430\u043b\u043e \u0441\u0435\u043a\u0442\u043e\u0440\u0430',
+    a2: '\u041a\u043e\u043d\u0435\u0446 \u0441\u0435\u043a\u0442\u043e\u0440\u0430'
+  };
+
+  function handleValue(kind){
+    if(kind === 'out') return rad.value + ' \u043c';
+    if(kind === 'in')  return near.value + ' \u043c';
+    if(kind === 'a1')  return fmtAz(sectA1);
+    return fmtAz(sectA2);
+  }
+
+  function showTip(kind){
+    if(!tipEl){
+      tipEl = document.createElement('div');
+      tipEl.className = 'ghtip';
+      map.getContainer().appendChild(tipEl);
+    }
+    var h = hs[kind];
+    if(!h || !map.hasLayer(h)){ tipEl.classList.remove('on'); return; }
+    tipEl.innerHTML = HS_NAME[kind] + ' \u00b7 <b>' + handleValue(kind) + '</b>';
+    var pt = map.latLngToContainerPoint(h.getLatLng());
+    tipEl.style.left = Math.round(pt.x) + 'px';
+    tipEl.style.top = Math.round(pt.y + 14) + 'px';
+    tipEl.classList.add('on');
+  }
+
+  function hideTip(){ if(tipEl) tipEl.classList.remove('on'); }
+
+  function syncHandles(){
+    if(!target){ hideHandles(); return; }
+    var rOut = +rad.value, rIn = Math.min(+near.value, rOut);
+    var mid = sectOn ? normAz(sectA1 + sectSpan() / 2) : 90;
+    var rr = rIn + (rOut - rIn) * 0.55;
+    var hOut = destPoint(target, mid, rOut), hIn = destPoint(target, mid, rIn);
+    var hA1 = destPoint(target, sectA1, rr), hA2 = destPoint(target, sectA2, rr);
+    if(hoverKind && !dragKind){
+      if(hoverKind === 'out') hOut = hoverLL;
+      else if(hoverKind === 'in') hIn = hoverLL;
+      else if(hoverKind === 'a1') hA1 = hoverLL;
+      else if(hoverKind === 'a2') hA2 = hoverLL;
+    }
+    putHandle('out', hOut, true);
+    putHandle('in',  hIn,  rIn > 0);
+    putHandle('a1',  hA1,  sectOn);
+    putHandle('a2',  hA2,  sectOn);
+  }
+
+  /* расстояние от точки до отрезка в пикселях контейнера */
+  function segDistPx(p, a, b){
+    var vx = b.x - a.x, vy = b.y - a.y;
+    var l2 = vx*vx + vy*vy;
+    var t = l2 ? ((p.x - a.x)*vx + (p.y - a.y)*vy) / l2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    var dx = p.x - (a.x + vx*t), dy = p.y - (a.y + vy*t);
+    return Math.sqrt(dx*dx + dy*dy);
+  }
+
+  function onMapHover(e){
+    if(!target || dragKind || mapPanning) return;
+    var cp = e.containerPoint, best = null, bestD = 15;
+    var rOut = +rad.value, rIn = Math.min(+near.value, rOut);
+    var cursor = [e.latlng.lat, e.latlng.lng];
+    var brg = bearing(target, cursor);
+
+    // внешнее кольцо
+    if(rOut > 0){
+      var llOut = destPoint(target, brg, rOut);
+      var pOut = map.latLngToContainerPoint(llOut);
+      var d1 = Math.sqrt((cp.x-pOut.x)*(cp.x-pOut.x) + (cp.y-pOut.y)*(cp.y-pOut.y));
+      if(d1 < bestD){ bestD = d1; best = {kind:'out', ll:llOut}; }
+    }
+    // внутреннее кольцо
+    if(rIn > 0){
+      var llIn = destPoint(target, brg, rIn);
+      var pIn = map.latLngToContainerPoint(llIn);
+      var d2 = Math.sqrt((cp.x-pIn.x)*(cp.x-pIn.x) + (cp.y-pIn.y)*(cp.y-pIn.y));
+      if(d2 < bestD){ bestD = d2; best = {kind:'in', ll:llIn}; }
+    }
+    // лучи сектора
+    if(sectOn){
+      var rays = [['a1', sectA1], ['a2', sectA2]];
+      for(var i=0;i<rays.length;i++){
+        var kind = rays[i][0], ang = rays[i][1];
+        var pA = map.latLngToContainerPoint(destPoint(target, ang, rIn));
+        var pB = map.latLngToContainerPoint(destPoint(target, ang, rOut));
+        var dr = segDistPx(cp, pA, pB);
+        if(dr < bestD){
+          bestD = dr;
+          var dm = Math.max(rIn, Math.min(rOut, dist(target, cursor)));
+          best = {kind:kind, ll:destPoint(target, ang, dm)};
+        }
+      }
+    }
+
+    if(best){
+      hoverKind = best.kind; hoverLL = best.ll;
+      syncHandles();
+      showTip(best.kind);
+    } else if(hoverKind){
+      hoverKind = null; hoverLL = null;
+      syncHandles();
+      hideTip();
+    }
+  }
+
+  map.on('mousemove', onMapHover);
+  map.on('dragstart', function(){
+    mapPanning = true;
+    if(hoverKind){ hoverKind = null; hoverLL = null; syncHandles(); }
+    hideTip();
+  });
+  map.on('dragend', function(){ mapPanning = false; });
+  map.getContainer().addEventListener('mouseleave', function(){
+    if(hoverKind){ hoverKind = null; hoverLL = null; syncHandles(); }
+    hideTip();
+  });
+
+  function queueSect(){
+    clearTimeout(sectTmr);
+    sectTmr = setTimeout(function(){
+    }, 160);
+  }
+
+  // значение по сетке шага слайдера — чтобы подпись и число не расходились
+  function snapStep(input, v){
+    var st = +input.step || 1, mn = +input.min, mx = +input.max;
+    v = Math.round((v - mn) / st) * st + mn;
+    return Math.max(mn, Math.min(mx, v));
+  }
+
+  function onHandleDrag(kind, ll){
+    if(!target) return;
+    var p = [ll.lat, ll.lng], v;
+    var showTipNow = true;
+
+    if(kind === 'out'){
+      v = snapStep(rad, Math.round(dist(target, p) / 10) * 10);
+      rad.value = v; radv.textContent = v + ' \u043c';
+      if(+near.value > v - 50){
+        near.value = snapStep(near, Math.max(0, v - 50));
+        nearv.textContent = near.value + ' \u043c';
+      }
+    } else if(kind === 'in'){
+      v = Math.min(+rad.value - 50, snapStep(near, Math.round(dist(target, p) / 10) * 10));
+      if(v < 40) v = 0;
+      near.value = v; nearv.textContent = v + ' \u043c';
+    } else {
+      var az = bearing(target, p);
+      if(kind === 'a1'){
+        sectA1 = az;
+        if(sectSpan() < 3) sectA2 = normAz(sectA1 + 3);
+      } else {
+        sectA2 = az;
+        if(sectSpan() < 3) sectA1 = normAz(sectA2 - 3);
+      }
+      sectLabel();
+    }
+
+    drawCircle();
+    if(showTipNow) showTip(kind);
+    queueSect();
+    if(typeof later === 'function') later();
+  }
+
+  function setSector(on, a1, a2){
+    sectOn = !!on;
+    if(typeof a1 === 'number') sectA1 = normAz(a1);
+    if(typeof a2 === 'number') sectA2 = normAz(a2);
+    if(sectSpan() < 3) sectA2 = normAz(sectA1 + 90);
+    if(secon) secon.checked = sectOn;
+    sectLabel();
+    drawCircle();
+    try{
+      localStorage.setItem('pv-sect', JSON.stringify({on:sectOn, a1:sectA1, a2:sectA2}));
+    }catch(e){}
+    if(target) search();
+  }
+
+  if(secon){
+    secon.addEventListener('change', function(){
+      setSector(secon.checked);
+    });
+  }
+
+  // восстановление сектора с прошлого раза
+  (function(){
+    try{
+      var raw = localStorage.getItem('pv-sect');
+      if(!raw) return;
+      var q = JSON.parse(raw);
+      setSector(!!q.on, q.a1, q.a2);
+    }catch(e){}
+  })();
+
+  function drawCircle(){
+    if(!target){ hideHandles(); return; }
+    if(!circle){
+      circle = L.circle(target, {radius:+rad.value, color:'#b4442f', weight:1.5,
+        fillColor:'#b4442f', fillOpacity:.07, interactive:false}).addTo(map);
+    } else {
+      circle.setLatLng(target); circle.setRadius(+rad.value);
+    }
+    var md = Math.min(+near.value, +rad.value);
+    if(md > 0){
+      if(!innerC){
+        innerC = L.circle(target, {radius:md, color:'#8a8a8a', weight:1, dashArray:'4,4',
+          fillColor:'#8a8a8a', fillOpacity:.05, interactive:false}).addTo(map);
+      } else {
+        innerC.setLatLng(target); innerC.setRadius(md); innerC.addTo(map);
+      }
+    } else if(innerC){
+      map.removeLayer(innerC);
+    }
+    drawSector();
+    syncHandles();
+  }
+
+  /* ---------- API PastVu ---------- */
+  var cache = new Map();
+  function fetchPhotos(b, yf, yt){
+    var key = [b.south.toFixed(3),b.north.toFixed(3),b.west.toFixed(3),b.east.toFixed(3),yf||'',yt||''].join(',');
+    if(cache.has(key)) return Promise.resolve(cache.get(key));
+    var q = {geometry:polyGeoJSON(b), z:17, localWork:true};
+    if(yf > Y_MIN || yt < Y_MAX){ q.year = yf; q.year2 = yt; }
+    var url = API + '?method=photo.getByBounds&params=' + encodeURIComponent(JSON.stringify(q));
+    return fetch(url).then(function(r){ return r.json(); }).then(function(j){
+      var res = j.result || {};
+      var photos = res.photos || [];
+      (res.clusters || []).forEach(function(c){ if(c.p) photos.push(c.p); });
+      cache.set(key, photos);
+      return photos;
+    });
+  }
+
+  /* ---------- поиск снимков ---------- */
+  var seq = 0;
+  function search(){
+    if(!target){ setStatus('Точка не выбрана'); return; }
+    var mySeq = ++seq;
+    var r = +rad.value, t = parseFloat(tol.value);
+    var md = Math.min(+near.value, r);
+    var yf = +y1.value, yt = +y2.value;
+
+    pinLayer.clearLayers(); linesLayer.clearLayers();
+    if(typeof hidePinPop === 'function') hidePinPop();
+    grid.innerHTML = ''; cardEls = []; current = []; selIdx = null;
+    closeView();
+    setStatus(r > 1800 ? 'Запрашиваю PastVu… на большом радиусе это несколько секунд'
+                       : 'Запрашиваю PastVu…');
+
+    fetchPhotos(bbox(target[0], target[1], r), yf, yt).then(function(photos){
+      if(mySeq !== seq) return;
+      var out = [];
+      for(var i=0;i<photos.length;i++){
+        var p = photos[i], d = p.dir;
+        if(!d || DIR[d] === undefined) continue;             // без направления не проверить
+        if(!p.geo || p.geo.length < 2) continue;
+        var dd = dist(p.geo, target);
+        if(dd > r) continue;
+        if(dd < md) continue;
+        if(!inSector(p.geo)) continue;                        // вне сектора
+        if(p.year && (p.year < yf || p.year > yt)) continue;
+        var br = bearing(p.geo, target);
+        var delta = angleDiff(br, DIR[d]);
+        if(delta > t) continue;
+        out.push({p:p, dist:dd, delta:delta, br:br});
+      }
+      out.sort(function(a,c){
+        var qa = Math.round(a.delta/5), qc = Math.round(c.delta/5);
+        return qa !== qc ? qa - qc : a.dist - c.dist;
+      });
+      current = out;
+      render(out);
+    }).catch(function(err){
+      if(mySeq !== seq) return;
+      setStatus('<span class="err">Ошибка запроса: ' + escapeHtml(err && err.message ? err.message : err) + '</span>');
+    });
+  }
+
+
+  /* ---------- умная плитка: все снимки влезают в панель, прокрутки нет ---------- */
+  var TILE_PAD = 12, TILE_GAP = 8;
+  var tileItems = [];      // {el, r} — где r = ширина/высота кадра
+  var tileRaf = 0;
+
+  function tileCollect(){
+    tileItems = [];
+    var els = grid.querySelectorAll('.card');
+    for(var i=0;i<els.length;i++){
+      var el = els[i], im = el.querySelector('img');
+      var w = im ? (im.naturalWidth || 0) : 0, h = im ? (im.naturalHeight || 0) : 0;
+      if(!w || !h){ w = 4; h = 3; }
+      tileItems.push({el: el, r: w / h});
+    }
+  }
+
+  function tileRows(items, availW, rowH){
+    var rows = [], cur = [], sumW = 0;
+    for(var i=0;i<items.length;i++){
+      var it = items[i], w = it.r * rowH;
+      cur.push({el: it.el, r: it.r});
+      sumW += w;
+      if(sumW + TILE_GAP * (cur.length - 1) >= availW){
+        var scale = (availW - TILE_GAP * (cur.length - 1)) / (sumW || 1);
+        var hh = rowH * scale;
+        for(var j=0;j<cur.length;j++) cur[j].w = cur[j].r * hh;
+        rows.push({items: cur, h: hh});
+        cur = []; sumW = 0;
+      }
+    }
+    if(cur.length){
+      var n = cur.length, avail = availW - TILE_GAP * (n - 1), wSum = 0;
+      for(var k=0;k<n;k++) wSum += cur[k].r;
+      // неполный ряд держим той же высоты, что и полные, — иначе он выше всех
+      // и вылезает за низ; свободное место остаётся справа
+      var h2 = rowH;
+      if(wSum * h2 > avail) h2 = avail / (wSum || 1);
+      for(var m=0;m<n;m++) cur[m].w = cur[m].r * h2;
+      rows.push({items: cur, h: h2});
+    }
+    return rows;
+  }
+
+  function tileLayout(){
+    if(!tileItems.length) return;
+    var padV = parseFloat(getComputedStyle(grid).paddingTop) || TILE_PAD;
+    var padH = parseFloat(getComputedStyle(grid).paddingLeft) || TILE_PAD;
+    var availW = grid.clientWidth - padH * 2;
+    var availH = grid.clientHeight - padV * 2;
+    if(availW <= 40 || availH <= 40) return;
+
+    // Двоичный поиск высоты строки: берём максимальную, при которой
+    // суммарная высота всех рядов (уже с учётом подгонки по ширине)
+    // не превышает доступную.
+    var lo = 6, hi = Math.max(40, availW), best = null;
+    for(var iter=0; iter<30 && hi - lo > 0.3; iter++){
+      var rowH = (lo + hi) / 2;
+      var rows = tileRows(tileItems, availW, rowH);
+      var totalH = TILE_GAP * (rows.length - 1);
+      for(var i=0;i<rows.length;i++) totalH += rows[i].h;
+      if(totalH <= availH){ best = rows; lo = rowH; }
+      else { hi = rowH; }
+    }
+    if(!best) best = tileRows(tileItems, availW, 6);
+
+
+    // последняя строка не должна быть выше остальных — выравниваем
+    if(best.length > 1){
+      var last = best[best.length-1];
+      var hmax = 0;
+      for(var q=0;q<best.length-1;q++) hmax = Math.max(hmax, best[q].h);
+      var tailLimit = Math.max(hmax, 8);
+      var tailW = 0;
+      for(var t=0;t<last.items.length;t++) tailW += last.items[t].r;
+      var tailH = Math.min(tailLimit, (availW - TILE_GAP*(last.items.length-1)) / (tailW||1));
+      if(Math.abs(tailH - last.h) > 0.5){
+        last.h = tailH;
+        for(var u=0;u<last.items.length;u++) last.items[u].w = last.items[u].r * tailH;
+      }
+    }
+    grid.style.setProperty('--grid-gap', TILE_GAP + 'px');
+    grid.style.setProperty('--grid-pad', TILE_PAD + 'px');
+
+    for(var r=0;r<best.length;r++){
+      var row = best[r], it2 = row.items;
+      for(var j=0;j<it2.length;j++){
+        var el = it2[j].el;
+        el.style.setProperty('--w', it2[j].w.toFixed(2));
+        el.style.setProperty('--h', row.h.toFixed(2));
+      }
+    }
+  }
+
+  function tileSchedule(){
+    if(tileRaf) return;
+    tileRaf = requestAnimationFrame(function(){
+      tileRaf = 0;
+      tileLayout();
+    });
+  }
+
+  // пересчёт при загрузке картинок, изменении панели и окна
+  grid.addEventListener('load', function(e){
+    if(e.target && e.target.tagName === 'IMG') tileSchedule();
+  }, true);
+  window.addEventListener('resize', tileSchedule);
+
+  function render(out){
+    grid.innerHTML = '';
+    if(!out.length){
+      setStatus('Ничего не найдено.');
+      grid.innerHTML = '<div class="empty">Пусто. Увеличьте радиус или сектор, расширьте диапазон лет, уменьшите «не ближе». ' +
+                       'Направление указано не у всех снимков — примерно у 5 % его нет.</div>';
+      gempty.textContent = '';
+      cardEls = [];
+      return;
+    }
+    setStatus('Найдено <b>' + out.length + '</b> снимков · ' + fmtDist(+rad.value) + ' · ' + yv.textContent);
+
+    var drawn = 0;
+    out.forEach(function(o, idx){
+      if(idx < PIN_CAP){ addPin(o, idx); drawn++; }
+      if(idx < LIST_CAP) grid.appendChild(makeCard(o, idx));
+    });
+    cardEls = Array.prototype.slice.call(grid.querySelectorAll('.card'));
+    tileCollect();
+    tileLayout();
+    iTitle.textContent = 'Снимки · ' + out.length;
+
+    if(out.length > LIST_CAP){
+      var note = document.createElement('div');
+      note.className = 'empty';
+      note.style.gridColumn = '1 / -1';
+      note.textContent = 'Показаны первые ' + LIST_CAP + ' из ' + out.length +
+        '. Сузьте радиус или диапазон лет, чтобы увидеть остальные. На карте — первые ' + drawn + '.';
+      grid.appendChild(note);
+    }
+  }
+
+  /* ---------- попап с фотографией при наведении на стрелку ---------- */
+  var pinPop = null, pinPopTmr = null, pinPopFor = null;
+
+  function pinPopEl(){
+    if(!pinPop){
+      pinPop = document.createElement('div');
+      pinPop.className = 'pinpop';
+      pinPop.innerHTML = '<img alt=""><div class="pp-t"></div><div class="pp-k"></div>';
+      map.getContainer().appendChild(pinPop);
+    }
+    return pinPop;
+  }
+
+  function hidePinPop(){
+    clearTimeout(pinPopTmr); pinPopTmr = null; pinPopFor = null;
+    if(pinPop) pinPop.classList.remove('on');
+  }
+
+  function showPinPop(o, marker){
+    if(pinPopFor !== o) return;
+    var p = o.p, el = pinPopEl();
+    var img = el.querySelector('img');
+    img.src = IMG + 'd/' + p.file;
+    el.querySelector('.pp-t').textContent = p.title || '\u0411\u0435\u0437 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u044f';
+    el.querySelector('.pp-k').textContent =
+      (p.year || '?') + ' \u00b7 ' + (DIR_RU[p.dir] || p.dir) + ' \u00b7 ' + fmtDist(o.dist);
+    el.classList.add('on');
+    // позиция: под стрелкой, с поджимом к краям карты
+    var box = map.getContainer().getBoundingClientRect();
+    var pt = map.latLngToContainerPoint(marker.getLatLng());
+    var w = el.offsetWidth || 172, h = el.offsetHeight || 160;
+    var left = Math.round(pt.x + 8 - w / 2);
+    left = Math.max(6, Math.min(box.width - w - 6, left));
+    var top = Math.round(pt.y + 22);
+    if(top + h > box.height - 6) top = Math.max(6, Math.round(pt.y - h - 12));
+    el.style.left = left + 'px';
+    el.style.top = top + 'px';
+  }
+
+  function addPin(o, idx){
+    var p = o.p;
+    var col = yearColor(p.year);
+    var m = L.marker([p.geo[0], p.geo[1]], {
+      icon: L.divIcon({className:'', iconSize:[0,0], html:
+        '<div class="pin"><svg width="16" height="16" viewBox="0 0 16 16">' +
+        '<g transform="rotate(' + o.br + ' 8 8)">' +
+        '<path d="M8 1.6 L12.4 13 L8 10.4 L3.6 13 Z" fill="' + col + '" stroke="#fff" stroke-width="1"/>' +
+        '</g></svg></div>'})
+    });
+    m.on('mouseover', function(){
+      clearTimeout(pinPopTmr);
+      pinPopFor = o;
+      pinPopTmr = setTimeout(function(){ showPinPop(o, m); }, 1000);
+    });
+    m.on('mouseout', function(){
+      if(pinPopFor === o) hidePinPop();
+    });
+    m.on('click', function(e){ L.DomEvent.stop(e); hidePinPop(); select(idx); });
+    pinLayer.addLayer(m);
+  }
+
+  function makeCard(o, idx){
+    var p = o.p;
+    var el = document.createElement('div');
+    el.className = 'card';
+    el.dataset.i = idx;
+    el.title = (p.title || 'Без названия') + ' · ' + (p.year || '?');
+    el.innerHTML =
+      '<img loading="lazy" decoding="async" src="' + IMG + 'd/' + p.file + '" alt="">' +
+      '<div class="yr">' + (p.year || '?') + '</div>' +
+      '<div class="cap">' +
+        '<div class="t">' + (p.title ? escapeHtml(p.title) : 'Без названия') + '</div>' +
+        '<div class="k">' + (DIR_RU[p.dir] || p.dir) + ' · ' + fmtDist(o.dist) +
+          ' · ' + Math.round(o.delta) + '°</div>' +
+      '</div>';
+    el.addEventListener('click', function(){ select(idx); });
+    return el;
+  }
+
+  /* ---------- линия и конус взгляда ---------- */
+  function drawSight(){
+    linesLayer.clearLayers();
+    if(!linesChk.checked || selIdx === null || !target) return;
+    var o = current[selIdx];
+    if(!o) return;
+
+    var cam = [o.p.geo[0], o.p.geo[1]];
+    var col = yearColor(o.p.year);
+    var t = parseFloat(tol.value);
+    var reach = Math.max(o.dist * 1.35, o.dist + 60);
+
+    var far = destPoint(cam, o.br, reach);
+    var left = destPoint(cam, o.br - t, reach);
+    var right = destPoint(cam, o.br + t, reach);
+
+    linesLayer.addLayer(L.polygon([cam, left, far, right], {
+      stroke:false, fillColor:col, fillOpacity:.16, interactive:false
+    }));
+    linesLayer.addLayer(L.polyline([cam, target], {
+      color:col, weight:2.2, opacity:.95, dashArray:'7,5', interactive:false
+    }));
+    linesLayer.addLayer(L.polyline([cam, far], {
+      color:col, weight:1, opacity:.45, dashArray:'2,6', interactive:false
+    }));
+    linesLayer.addLayer(L.circleMarker(cam, {
+      radius:4, color:'#fff', weight:2, fillColor:col, fillOpacity:1, interactive:false
+    }));
+  }
+
+  /* ---------- современный вид места ---------- */
+  var PV_MODES = ['sat', 'g', 'y'];
+  var pvMode = 'sat', pvCtx = null, pvMap = null;
+  try{
+    var pvSaved = localStorage.getItem('pv-view');
+    if(PV_MODES.indexOf(pvSaved) >= 0) pvMode = pvSaved;
+  }catch(e){}
+
+  // Азимут взгляда: куда смотрел фотограф — туда же разворачиваем панораму.
+  // Google: cbp=12,<yaw>,<pitch> — градусы, 0 = север, по часовой.
+  // Яндекс: panorama[direction]=[азимут, угол подъёма] в градусах (не точка!),
+  //         panorama[span]=[горизонт, вертикаль]. Подъём всегда 0 — строго по горизонту.
+  function pvURL(mode, ctx){
+    var lat = ctx.lat, lon = ctx.lon, brg = Math.round(ctx.brg || 0) % 360;
+    if(mode === 'g'){
+      return 'https://maps.google.com/maps?q=&layer=c&cbll=' + lat + ',' + lon +
+             '&cbp=12,' + brg + ',0,0,0&output=svembed';
+    }
+    if(mode === 'y'){
+      return 'https://yandex.ru/map-widget/v1/?ll=' + lon + ',' + lat +
+             '&z=17&l=stv,sta&panorama%5Bpoint%5D=' + lon + ',' + lat +
+             '&panorama%5Bdirection%5D=' + brg + ',0' +
+             '&panorama%5Bspan%5D=100,70';
+    }
+    return '';
+  }
+  function pvLink(mode, ctx){
+    var lat = ctx.lat, lon = ctx.lon, brg = Math.round(ctx.brg || 0) % 360;
+    if(mode === 'g') return {
+      href:'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + lat + ',' + lon +
+           '&heading=' + brg,
+      text:'открыть в Google'
+    };
+    if(mode === 'y'){
+      return {
+        href:'https://yandex.ru/maps/?ll=' + lon + ',' + lat +
+             '&z=17&l=stv&panorama%5Bpoint%5D=' + lon + ',' + lat +
+             '&panorama%5Bdirection%5D=' + brg + ',0&panorama%5Bspan%5D=100,70',
+        text:'открыть в Яндексе'
+      };
+    }
+    return {
+      href:'https://www.google.com/maps/@' + lat + ',' + lon + ',18z/data=!3m1!1e3',
+      text:'открыть в Google'
+    };
+  }
+
+  function pvBlockHtml(){
+    var tabs = [['sat','Спутник'], ['g','Гугл'], ['y','Яндекс']].map(function(t){
+      return '<button type="button" data-m="' + t[0] + '">' + t[1] + '</button>';
+    }).join('');
+    return '<div class="pv">' +
+      '<div class="cap">как это место выглядит сейчас</div>' +
+      '<div class="tabs">' + tabs + '</div>' +
+      '<div class="vp"></div>' +
+      '<div class="foot"><span class="src"></span><a target="_blank" rel="noopener" href="#">открыть</a></div>' +
+    '</div>';
+  }
+
+  function paintView(root, mode){
+    var vp = root.querySelector('.pv .vp');
+    if(!vp || !pvCtx) return;
+    var lat = pvCtx.lat, lon = pvCtx.lon;
+
+    pvMode = mode;
+    try{ localStorage.setItem('pv-view', mode); }catch(e){}
+    var sel = $('pvdef'); if(sel) sel.value = mode;
+
+    Array.prototype.forEach.call(root.querySelectorAll('.pv .tabs button'), function(b){
+      b.classList.toggle('on', b.getAttribute('data-m') === mode);
+    });
+
+    if(pvMap){ pvMap.remove(); pvMap = null; }
+    vp.innerHTML = '';
+
+    var lk = root.querySelector('.pv .foot a');
+    if(lk){ var l = pvLink(mode, pvCtx); lk.href = l.href; lk.textContent = l.text; }
+
+    var sc = root.querySelector('.pv .foot .src');
+    if(sc) sc.textContent = (mode === 'g' ? 'Street View © Google'
+                          : mode === 'y' ? 'панорама © Яндекс'
+                          : 'спутник © Esri, Maxar') +
+                          ' · взгляд ' + Math.round(pvCtx.brg || 0) + '°';
+
+    if(mode === 'sat'){
+      var holder = document.createElement('div');
+      holder.style.cssText = 'width:100%;height:100%';
+      vp.appendChild(holder);
+      pvMap = L.map(holder, {
+        zoomControl:false, attributionControl:false, dragging:false,
+        scrollWheelZoom:false, doubleClickZoom:false, boxZoom:false,
+        keyboard:false, touchZoom:false
+      }).setView([lat, lon], 17);
+      L.tileLayer(ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19}).addTo(pvMap);
+      L.marker([lat, lon], {interactive:false, icon: L.divIcon({className:'', iconSize:[0,0], html:
+        '<div style="width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;' +
+        'border:2.5px solid #fff;background:rgba(180,68,47,.85);' +
+        'box-shadow:0 0 0 1px rgba(0,0,0,.35)"></div>'})}).addTo(pvMap);
+      setTimeout(function(){ if(pvMap) pvMap.invalidateSize(); }, 60);
+      return;
+    }
+
+    var note = document.createElement('div');
+    note.className = 'note';
+    note.textContent = 'Загружаю панораму…';
+    vp.appendChild(note);
+
+    var fr = document.createElement('iframe');
+    fr.src = pvURL(mode, pvCtx);
+    fr.loading = 'lazy';
+    fr.allow = 'fullscreen';
+    fr.title = 'Современный вид места';
+    fr.addEventListener('load', function(){ if(note.parentNode) note.remove(); });
+    vp.appendChild(fr);
+    setTimeout(function(){ if(note.parentNode && fr.parentNode) note.remove(); }, 3000);
+  }
+
+  /* ---------- правая панель ---------- */
+  var info = $('info'), iBody = $('ibody'), iTitle = $('ititle'), iGrip = $('igrip');
+  var view = $('view'), vBody = $('vbody'), vTitle = $('vtitle'), vGrip = $('vgrip');
+  var PW_BASE = 412, PW_MIN = 300, PW_MAX = 780;
+  var infoW = PW_BASE;
+  var VW_BASE = 520, VW_MIN = 340, VW_MAX = 980;
+  var viewW = VW_BASE;
+
+  function applyViewWidth(w, save){
+    var side = document.getElementById('side');
+    var sideW = side ? side.getBoundingClientRect().width : 360;
+    var cap = isOverlay()
+      ? Math.min(VW_MAX, window.innerWidth - 60)
+      : Math.min(VW_MAX, Math.max(VW_MIN, window.innerWidth - sideW - infoW - 220));
+    w = Math.max(VW_MIN, Math.min(cap, Math.round(w)));
+    viewW = w;
+    view.style.setProperty('--vw', w + 'px');
+    view.style.setProperty('--scale', Math.max(.86, Math.min(1.5, w / VW_BASE)).toFixed(3));
+    if(save){ try{ localStorage.setItem('pv-view-w', String(w)); }catch(e){} }
+    if(pvMap) pvMap.invalidateSize();
+    map.invalidateSize();
+  }
+
+  (function(){
+    var savedV = 0;
+    try{ savedV = parseInt(localStorage.getItem('pv-view-w'), 10) || 0; }catch(e){}
+    applyViewWidth(savedV || VW_BASE, false);
+  })();
+
+  function isOverlay(){
+    return window.matchMedia('(max-width:1660px)').matches;
+  }
+
+  function reserve(){
+    // в оверлейном режиме панель лежит поверх карты и места не отнимает
+    if(isOverlay()) return 0;
+    var side = document.getElementById('side');
+    var sideW = side ? side.getBoundingClientRect().width : 360;
+    var viewW_now = view.hidden ? 0 : viewW;
+    return sideW + viewW_now + 220;   // 220 px — минимум карте
+  }
+
+  function applyWidth(w, save){
+    var cap = Math.min(PW_MAX, Math.max(PW_MIN, window.innerWidth - reserve()));
+    w = Math.max(PW_MIN, Math.min(cap, Math.round(w)));
+    infoW = w;
+    info.style.setProperty('--pw', w + 'px');
+    info.style.setProperty('--pw-info', w + 'px');
+    if(view) view.style.setProperty('--pw-info', w + 'px');
+    info.style.setProperty('--scale', Math.max(.86, Math.min(1.45, w / PW_BASE)).toFixed(3));
+    // ширина клетки: от 130 px на узкой панели до 200 px на широкой
+    var gapPx = 8, padPx = 12;
+    var target = Math.max(130, Math.min(200, Math.round(120 + (w - PW_MIN) * 0.17)));
+    // колонки добавляются, когда клетка перестаёт влезать
+    var usable = w - padPx * 2;
+    var cols = Math.max(2, Math.min(5, Math.floor((usable + gapPx) / (target + gapPx))));
+    // превью d — 1001x716, поэтому клетку выше 240 px не растягиваем:
+    // вместо этого добавляем колонку
+    while(cols < 5 && (usable - gapPx * (cols - 1)) / cols > 240){ cols++; }
+    var cell = Math.floor((usable - gapPx * (cols - 1)) / cols);
+    info.style.setProperty('--cell', cell + 'px');
+    info.style.setProperty('--cols', String(cols));
+    info.style.setProperty('--gap', gapPx + 'px');
+    info.style.setProperty('--pad', padPx + 'px');
+    if(save){ try{ localStorage.setItem('pv-panel-w', String(w)); }catch(e){} }
+    tileSchedule();
+    if(pvMap) pvMap.invalidateSize();
+    map.invalidateSize();
+  }
+
+  (function(){
+    var saved = 0;
+    try{ saved = parseInt(localStorage.getItem('pv-panel-w'), 10) || 0; }catch(e){}
+    applyWidth(saved || PW_BASE, false);
+  })();
+
+  (function(){
+    var dragging = false, startX = 0, startW = 0;
+
+    iGrip.addEventListener('pointerdown', function(e){
+      e.preventDefault();
+      dragging = true;
+      startX = e.clientX;
+      startW = infoW;
+      iGrip.classList.add('on');
+      document.body.classList.add('resizing');
+      iGrip.setPointerCapture(e.pointerId);
+    });
+
+    iGrip.addEventListener('pointermove', function(e){
+      if(!dragging) return;
+      applyWidth(startW - (e.clientX - startX), false);   // тянем влево — шире
+    });
+
+    function stop(e){
+      if(!dragging) return;
+      dragging = false;
+      iGrip.classList.remove('on');
+      document.body.classList.remove('resizing');
+      try{ iGrip.releasePointerCapture(e.pointerId); }catch(err){}
+      applyWidth(infoW, true);
+    }
+    iGrip.addEventListener('pointerup', stop);
+    iGrip.addEventListener('pointercancel', stop);
+
+    iGrip.addEventListener('dblclick', function(){ applyWidth(PW_BASE, true); });
+
+    // --- то же для блока просмотра ---
+    var dragV = false, vStartX = 0, vStartW = 0;
+    vGrip.addEventListener('pointerdown', function(e){
+      e.preventDefault();
+      dragV = true; vStartX = e.clientX; vStartW = viewW;
+      vGrip.classList.add('on');
+      document.body.classList.add('resizing');
+      vGrip.setPointerCapture(e.pointerId);
+    });
+    vGrip.addEventListener('pointermove', function(e){
+      if(!dragV) return;
+      applyViewWidth(vStartW - (e.clientX - vStartX), false);
+    });
+    function stopV(e){
+      if(!dragV) return;
+      dragV = false;
+      vGrip.classList.remove('on');
+      document.body.classList.remove('resizing');
+      try{ vGrip.releasePointerCapture(e.pointerId); }catch(err){}
+      applyViewWidth(viewW, true);
+    }
+    vGrip.addEventListener('pointerup', stopV);
+    vGrip.addEventListener('pointercancel', stopV);
+    vGrip.addEventListener('dblclick', function(){ applyViewWidth(VW_BASE, true); });
+
+    window.addEventListener('resize', function(){
+      applyWidth(infoW, false);
+      applyViewWidth(viewW, false);
+    });
+  })();
+
+
+
+  function closeView(){
+    if(pvMap){ pvMap.remove(); pvMap = null; }
+    if(view.hidden) return;
+    view.hidden = true;
+    vBody.innerHTML = '';
+    map.invalidateSize();
+  }
+
+  function openView(o, p){
+    pvCtx = {lat:p.geo[0], lon:p.geo[1], brg:o.br};
+    iTitle.textContent = 'Снимки · ' + current.length;
+    vTitle.textContent = p.title || 'Без названия';
+    vBody.innerHTML =
+      '<img class="iphoto" src="' + IMG + 'd/' + p.file + '" alt="">' +
+      '<div class="imeta">' +
+        '<b>' + (p.year || '?') + '</b>' +
+        '<span class="sep">·</span>' + (DIR_RU[p.dir] || p.dir) +
+        '<span class="sep">·</span>' + fmtDist(o.dist) +
+        '<span class="sep">·</span>отклонение ' + Math.round(o.delta) + '°' +
+        '<span class="sep">·</span>азимут ' + Math.round(o.br) + '°' +
+        '<br><a href="https://pastvu.com/p/' + p.cid + '" target="_blank" rel="noopener">открыть на PastVu</a>' +
+      '</div>' + pvBlockHtml();
+    view.hidden = false;
+    applyWidth(infoW, false);
+    applyViewWidth(viewW, false);
+    map.invalidateSize();
+    paintView(view, pvMode);
+  }
+
+  function deselect(){
+    closeView();
+    selIdx = null;
+    linesLayer.clearLayers();
+    cardEls.forEach(function(c){ c.classList.remove('on'); });
+  }
+
+  $('vclose').addEventListener('click', deselect);
+  $('iclose').addEventListener('click', deselect);
+
+  var cleanMode = false;
+  try{ cleanMode = localStorage.getItem('pv-clean') === '1'; }catch(e){}
+  function applyClean(){
+    grid.classList.toggle('bare', cleanMode);
+    $('iclean').classList.toggle('on', cleanMode);
+    $('iclean').title = cleanMode ? 'Показать подписи и годы' : 'Скрыть подписи и годы — только фотографии';
+  }
+  $('iclean').addEventListener('click', function(){
+    cleanMode = !cleanMode;
+    try{ localStorage.setItem('pv-clean', cleanMode ? '1' : '0'); }catch(e){}
+    applyClean();
+  });
+  applyClean();
+
+  var fitMode = false;
+  try{ fitMode = localStorage.getItem('pv-fit') === '1'; }catch(e){}
+  function applyFit(){
+    grid.classList.toggle('fit', fitMode);
+    $('ifit').classList.toggle('on', fitMode);
+    $('ifit').title = fitMode ? 'Показывать снимки целиком (включено)' : 'Показывать снимки целиком';
+  }
+  $('ifit').addEventListener('click', function(){
+    fitMode = !fitMode;
+    try{ localStorage.setItem('pv-fit', fitMode ? '1' : '0'); }catch(e){}
+    applyFit();
+  });
+  applyFit();
+
+  $('itoggle').addEventListener('click', function(){
+    var col = info.classList.toggle('collapsed');
+    this.title = col ? 'Развернуть панель' : 'Свернуть панель';
+    if(col) deselect();
+    applyWidth(infoW, false);
+    if(pvMap) pvMap.invalidateSize();
+    map.invalidateSize();
+  });
+
+  view.addEventListener('click', function(e){
+    var b = e.target.closest('.pv .tabs button');
+    if(b){ paintView(view, b.getAttribute('data-m')); }
+  });
+
+  function select(idx){
+    var o = current[idx];
+    if(!o) return;
+    selIdx = idx;
+    var p = o.p;
+
+    cardEls.forEach(function(c){ c.classList.toggle('on', +c.dataset.i === idx); });
+    var el = cardEls[idx];
+    if(el) el.scrollIntoView({block:'nearest', behavior:'smooth'});
+
+    drawSight();
+    map.invalidateSize();
+    map.panInside([p.geo[0], p.geo[1]], {padding:[70,70]});
+    openView(o, p);
+  }
+
+  /* ---------- управление ---------- */
+  var tmr = null;
+  function queued(ms){ return function(){ clearTimeout(tmr); tmr = setTimeout(search, ms); }; }
+  var later = queued(450);
+
+  function wheelable(input, step, onInput){
+    input.addEventListener('wheel', function(e){
+      e.preventDefault();
+      var v = +input.value + (e.deltaY < 0 ? step : -step);
+      v = Math.max(+input.min, Math.min(+input.max, v));
+      if(v === +input.value) return;
+      input.value = v;
+      onInput();
+    }, {passive:false});
+  }
+
+  function syncYears(){
+    var a = +y1.value, b2 = +y2.value;
+    if(a > b2){
+      if(document.activeElement === y1) y2.value = a;
+      else y1.value = b2;
+      a = +y1.value; b2 = +y2.value;
+    }
+    yv.textContent = (a === Y_MIN && b2 === Y_MAX) ? 'все годы' : (a + '–' + b2);
+    var span = Y_MAX - Y_MIN;
+    var pa = (a - Y_MIN) / span, pb = (b2 - Y_MIN) / span;
+    yFill.style.left = 'calc(' + pa.toFixed(5) + ' * (100% - 14px) + 7px)';
+    yFill.style.width = 'calc(' + Math.max(0, pb - pa).toFixed(5) + ' * (100% - 14px))';
+    y1.style.zIndex = (a > Y_MIN + span*0.5) ? 5 : 3;
+    y2.style.zIndex = (a > Y_MIN + span*0.5) ? 3 : 5;
+  }
+
+  rad.addEventListener('input', function(){
+    radv.textContent = rad.value + ' м';
+    drawCircle();                       // круг, сектор и ручки вместе
+    later();
+  });
+  wheelable(rad, 50, function(){
+    radv.textContent = rad.value + ' м';
+    drawCircle();
+    if(target) search();
+  });
+
+  near.addEventListener('input', function(){
+    nearv.textContent = near.value + ' м';
+    drawCircle();
+    later();
+  });
+  wheelable(near, 50, function(){
+    nearv.textContent = near.value + ' м';
+    drawCircle();
+    if(target) search();
+  });
+
+  near.addEventListener('change', function(){
+  });
+
+  tol.addEventListener('change', function(){
+    drawSight();
+    if(target) search();
+  });
+
+  [y1, y2].forEach(function(el){
+    el.addEventListener('input', function(){ syncYears(); later(); });
+    el.addEventListener('change', function(){ syncYears(); if(target) search(); });
+  });
+
+  var dualY = $('dualY');
+  dualY.addEventListener('wheel', function(e){
+    e.preventDefault();
+    var rect = dualY.getBoundingClientRect();
+    var usable = Math.max(1, rect.width - 14);
+    var span = Y_MAX - Y_MIN;
+    var pa = ((+y1.value - Y_MIN)/span)*usable + 7;
+    var pb = ((+y2.value - Y_MIN)/span)*usable + 7;
+    var x = e.clientX - rect.left;
+    var el = Math.abs(x - pa) <= Math.abs(x - pb) ? y1 : y2;
+    var v = +el.value + (e.deltaY < 0 ? 5 : -5);
+    el.value = Math.max(+el.min, Math.min(+el.max, v));
+    syncYears();
+    if(target) search();
+  }, {passive:false});
+
+  dualY.addEventListener('dblclick', function(){
+    y1.value = Y_MIN; y2.value = Y_MAX;
+    syncYears(); if(target) search();
+  });
+
+  linesChk.addEventListener('change', drawSight);
+
+  (function(){
+    var sel = $('pvdef');
+    if(!sel) return;
+    sel.value = pvMode;
+    sel.addEventListener('change', function(){
+      pvMode = sel.value;
+      try{ localStorage.setItem('pv-view', pvMode); }catch(e){}
+      if(!view.hidden && pvCtx) paintView(view, pvMode);
+    });
+  })();
+
+  window.addEventListener('keydown', function(e){
+    if(e.key === 'Escape' && document.activeElement !== qEl){
+      if(!view.hidden){ deselect(); return; }
+      pinLayer.clearLayers(); linesLayer.clearLayers(); selIdx = null;
+      cardEls.forEach(function(c){ c.classList.remove('on'); });
+    }
+  });
+
+
+
+  function fmtM(m){
+    if(m < 1000) return Math.round(m) + ' м';
+    return (m/1000).toFixed(m < 10000 ? 2 : 1).replace('.', ',') + ' км';
+  }
+
+  // расстояние по большому кругу, метры
+  function hav(lat1, lon1, lat2, lon2){
+    var R = 6371000, toR = Math.PI/180;
+    var dLat = (lat2-lat1)*toR, dLon = (lon2-lon1)*toR;
+    var a = Math.sin(dLat/2)*Math.sin(dLat/2) +
+            Math.cos(lat1*toR)*Math.cos(lat2*toR)*Math.sin(dLon/2)*Math.sin(dLon/2);
+    return 2*R*Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  }
+
+
+  /* ---------- старт ---------- */
+  var savedTheme = 'light';
+  try{ savedTheme = localStorage.getItem('pv-theme') || 'light'; }catch(e){}
+  applyTheme(savedTheme === 'dark');
+  syncYears();
+  radv.textContent = rad.value + ' м';
+  nearv.textContent = near.value + ' м';
+  setStatus('Челябинск. Кликните колесиком по карте, чтобы задать цель');
+
+  window.__pv = {
+    get found(){ return current; },
+    get selIdx(){ return selIdx; },
+    get target(){ return target; },
+    get center(){ return map.getCenter(); },
+    get zoom(){ return map.getZoom(); },
+    get theme(){ return document.documentElement.dataset.theme; },
+    get viewOpen(){ return !view.hidden; },
+    get gridCount(){ return cardEls.length; },
+    setTheme: applyTheme, search: search, select: select, yearColor: yearColor, goTo: goTo,
+    get sect(){ return {on:sectOn, a1:sectA1, a2:sectA2, span:sectSpan()}; },
+    targetPoint: function(){
+      if(!target) return null;
+      var pt = map.latLngToContainerPoint(target);
+      var r = map.getContainer().getBoundingClientRect();
+      return {x: pt.x + r.left, y: pt.y + r.top};
+    },
+    sectorPts: function(){ return sectPoly ? sectPoly.getLatLngs()[0].length : 0; },
+    sectorLatLngs: function(){
+      if(!sectPoly) return [];
+      return sectPoly.getLatLngs()[0].map(function(p){ return [p.lat, p.lng]; });
+    },
+    setSect: setSector,
+    handlePoint: function(kind){
+      var h = hs[kind];
+      if(!h || !map.hasLayer(h)) return null;
+      var pt = map.latLngToContainerPoint(h.getLatLng());
+      var r = map.getContainer().getBoundingClientRect();
+      return {x: pt.x + r.left, y: pt.y + r.top};
+    },
+    place: place
+  };
+})();
+</script>
+</body>
+</html>
