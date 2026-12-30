@@ -45,7 +45,7 @@
 
 An interactive web tool for reverse geosearch of historical photos from the [PastVu](https://pastvu.com) archive. It helps find all archival photos whose cameras were pointed toward a specific building, monument, or point on the map.
 
-🔗 **[Live Demo](https://github.io)** *(enable GitHub Pages in repository settings to activate this link)*
+🔗 **[Live Demo]([https://github.io](https://duhazzz.github.io/PastVU-filter/))** 
 
 ### 🎯 Why use this?
 
